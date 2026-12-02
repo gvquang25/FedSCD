@@ -40,6 +40,7 @@ class FedSCD(Server):
         self.Budget = []
         self.num_classes = args.num_classes
         self.global_stats = {}
+        self.average_model = self.algorithm.lower() == "fedscd-avg"
 
     def train(self):
         # In cấu hình thực nghiệm và thiết lập Non-IID
@@ -67,7 +68,15 @@ class FedSCD(Server):
             )
 
             # 4. Phân phối global stats (mean, std, phi, count) xuống tất cả clients
-            self.send_protos()
+            if self.average_model:
+                # Use exactly the cohort that supplied this round's class statistics.
+                total_samples = sum(c.train_samples for c in self.selected_clients)
+                if total_samples <= 0:
+                    raise ValueError("Model averaging requires at least one training sample.")
+                self.uploaded_models = [c.model for c in self.selected_clients]
+                self.uploaded_weights = [c.train_samples / total_samples for c in self.selected_clients]
+                self.aggregate_parameters()
+            self.send_protos(model=self.global_model if self.average_model else None)
 
             # 5. Đánh giá và trực quan hóa sau khi hoàn tất vòng huấn luyện
             if i % self.eval_gap == 0:
@@ -94,10 +103,12 @@ class FedSCD(Server):
         log_server_summary(self)
         self.save_results()
 
-    def send_protos(self):
+    def send_protos(self, model=None):
         assert len(self.clients) > 0
         for client in self.clients:
             start_time = time.time()
+            if model is not None:
+                client.set_parameters(model)
             client.set_protos(self.global_stats)
             client.send_time_cost['num_rounds'] += 1
             client.send_time_cost['total_cost'] += 2 * (time.time() - start_time)

@@ -180,7 +180,7 @@ def run(args):
 
         # Select algorithm
         algo_name = args.algorithm.lower()
-        if algo_name in ["fedscd", "scd"]:
+        if algo_name in ["fedscd", "scd", "fedscd-avg"]:
             args.head = copy.deepcopy(args.model.fc)
             args.model.fc = nn.Identity()
             args.model = BaseHeadSplit(args.model, args.head)
@@ -219,7 +219,7 @@ def run(args):
             server = FedGMKD(args, i)
 
         else:
-            raise NotImplementedError(f"Algorithm '{args.algorithm}' is not supported. Available: FedSCD, FedTGP, FedSA, FedPLVM, FedImpro, FedCOF, Fed3R, FedORGP, FedGMKD")
+            raise NotImplementedError(f"Algorithm '{args.algorithm}' is not supported. Available: FedSCD, FedSCD-Avg, FedTGP, FedSA, FedPLVM, FedImpro, FedCOF, Fed3R, FedORGP, FedGMKD")
 
         print_experiment_config(args, i)
         server.train()
@@ -255,7 +255,7 @@ if __name__ == "__main__":
     parser.add_argument('-ls', "--local_epochs", type=int, default=1, 
                         help="Multiple update steps in one local epoch.")
     parser.add_argument('-algo', "--algorithm", type=str, default="FedSCD",
-                        help="Algorithm: FedSCD, FedTGP, FedSA, FedPLVM, FedImpro, FedCOF, Fed3R, FedORGP, FedGMKD")
+                        help="Algorithm: FedSCD, FedSCD-Avg (model + statistics), FedTGP, FedSA, FedPLVM, FedImpro, FedCOF, Fed3R, FedORGP, FedGMKD")
     parser.add_argument('-jr', "--join_ratio", type=float, default=1.0,
                         help="Ratio of clients per round")
     parser.add_argument('-rjr', "--random_join_ratio", type=bool, default=False,
@@ -353,6 +353,10 @@ if __name__ == "__main__":
                         help="Feature manifold mixup alpha for classifier head")
     parser.add_argument('--bayes_shrink', type=float, default=0.25,
                         help="Max Empirical Bayes shrinkage weight for local prototype")
+    parser.add_argument('--anchor_prior_count', type=float, default=50.0,
+                        help="Positive prior sample count n0 in fixed mode (default: 50; ignored in adaptive mode)")
+    parser.add_argument('--anchor_prior_mode', choices=['fixed', 'adaptive'], default='fixed',
+                        help="Anchor prior: fixed n0 or per-client max(5, train_samples / (2 * num_classes))")
     parser.add_argument('--lamda_compact', type=float, default=1,
                         help="Weight for compactness loss L_PL")
     parser.add_argument('--fixed_temp', action='store_true', default=False,

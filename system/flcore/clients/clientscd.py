@@ -20,7 +20,7 @@ class clientSCD(DecoupledClient):
       1. Adaptive ProtoNCE với Row-wise Dynamic Temperature phi.
       2. Decoupled Intra-batch Supervised Contrastive Loss.
       3. SNR-Aware Precision-Weighted Alignment.
-      4. Gaussian Virtual Feature Calibration (mặc định tắt: lamda_virt = 0.0).
+      4. Gaussian Virtual Feature Calibration.
     """
 
     def __init__(self, args, id, train_samples, test_samples, **kwargs):
@@ -63,6 +63,18 @@ class clientSCD(DecoupledClient):
         self.use_pcl_aug = self.use_scd_aug
         self.mixup_alpha = float(getattr(args, 'mixup_alpha', 0.2))
         self.bayes_shrink_max = float(getattr(args, 'bayes_shrink', 0.25))
+        self.anchor_prior_mode = getattr(args, 'anchor_prior_mode', 'fixed')
+        if self.anchor_prior_mode == 'adaptive':
+            if self.num_classes <= 0:
+                raise ValueError("num_classes must be positive for adaptive anchor prior")
+            # Full local training-set size, before drop_last; C is the global class count.
+            self.anchor_prior_count = max(5.0, self.train_samples / (2.0 * self.num_classes))
+        elif self.anchor_prior_mode == 'fixed':
+            self.anchor_prior_count = float(getattr(args, 'anchor_prior_count', 50.0))
+        else:
+            raise ValueError("anchor_prior_mode must be 'fixed' or 'adaptive'")
+        if not np.isfinite(self.anchor_prior_count) or self.anchor_prior_count <= 0:
+            raise ValueError("anchor_prior_count must be finite and greater than zero")
         self.lamda_compact = float(getattr(args, 'lamda_compact', 1))
         self.lamda_nce = float(getattr(args, 'lamda_nce', 1.0))
         self.fixed_temp = bool(getattr(args, 'fixed_temp', False))
@@ -182,7 +194,7 @@ class clientSCD(DecoupledClient):
             ):
                 n_c = float(self.local_stats[c]['count'])
                 l_vec = self.local_stats[c]['mean'].detach().float().view(-1).to(self.device)
-                gamma_c = self.bayes_shrink_max * (n_c / (n_c + 50.0))
+                gamma_c = self.bayes_shrink_max * (n_c / (n_c + self.anchor_prior_count))
                 p_vec = (1.0 - gamma_c) * g_vec + gamma_c * l_vec
             else:
                 p_vec = g_vec
