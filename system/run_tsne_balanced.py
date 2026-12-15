@@ -18,16 +18,50 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
 LOGS_DIR = os.path.join(REPO_ROOT, "logs", "tsne_balanced_3k")
 
-DEFAULT_ALGOS = ["FedTGP", "FedCOF", "FedSA", "FedORGP", "FedGMKD", "FedSCD"]
+DEFAULT_ALGOS = ["FedAvg", "FedImpro", "FedGMKD", "GGEUR", "FedCDWA", "FedSCD"]
 
 ALGO_EXTRA_ARGS = {
+    "FedAvg": [],
+    "FedImpro": [
+        "--impro_noise_std", "0.1",
+        "--impro_weight", "1.0",
+        "--impro_sched", "gradual2half",
+        "--impro_max_rounds", "500",
+    ],
+    "FedGMKD": ["-lam", "0.1", "-lp", "1.0", "-nct", "0.1",
+                "--gmkd_lam", "0.06", "--gmkd_gamma", "0.06", "--gmkd_temp", "0.6"],
+    "GGEUR": [
+        "--ggeur_threshold", "1.0",
+        "--ggeur_cov_eps", "1e-6",
+        "--ggeur_noise_scale", "1.0",
+        "--ggeur_aug_weight", "0.5",
+        "--ggeur_num_global_aug", "1",
+        "--ggeur_local_aug", "1",
+        "--ggeur_eig_scale", "1.0",
+        "--ggeur_max_aug_classes", "32",
+    ],
+    "FedCDWA": [
+        "--cdwa_xi", "0.08",
+        "--cdwa_alpha", "0.4",
+        "--cdwa_gamma", "0.2",
+        "--cdwa_tc", "0.7",
+        "--cdwa_ts", "0.7",
+        "--cdwa_eta_s", "0.5",
+        "--cdwa_lambda", "0.4",
+        "--cdwa_np", "256",
+        "--cdwa_es", "10",
+        "--cdwa_server_lr", "0.015",
+        "--cdwa_zeta", "0.4",
+        "--cdwa_eps", "0.2",
+    ],
     "FedTGP": ["-lam", "10.0", "-se", "100", "-mart", "100", "-lp", "1.0", "-nct", "0.1"],
     "FedCOF": ["-lam", "0.1", "--cof_gamma", "1.0"],
     "FedSA": ["-lam", "0.1", "-lp", "1.0", "-nct", "0.1", "-mcl", "0.01", "-cc", "1.0"],
     "FedORGP": ["-lam", "0.1", "-clam", "1.0", "-slam", "1.0", "-gam", "1.0",
                 "--orgp_alpha", "0.5", "--orgp_server_epochs", "1", "--orgp_server_lr", "0.01"],
-    "FedGMKD": ["-lam", "0.1", "-lp", "1.0", "-nct", "0.1",
-                "--gmkd_lam", "0.06", "--gmkd_gamma", "0.06", "--gmkd_temp", "0.6"],
+    "FedPLVM": ["-lam", "0.1", "-lp", "1.0", "-nct", "0.1",
+                "--plvm_alpha", "0.25", "--plvm_lamb", "100.0", "--plvm_tau", "0.07"],
+    "Fed3R": ["--fed3r_lambda", "0.01"],
     # Verified 76.66% manuscript configuration on CIFAR-10 (alpha=0.5, seed=2006) — DO NOT pass -lp!
     "FedSCD": [
         "-lam", "0.3",
@@ -44,7 +78,24 @@ ALGO_EXTRA_ARGS = {
         "--scd_aug", "1",
         "--proj_mode", "shared",
     ],
+    "FedSCD-Avg": [
+        "-lam", "0.3",
+        "-nct", "0.1",
+        "--phi_range", "0.1",
+        "--proto_momentum", "0.6",
+        "--bayes_shrink", "0.25",
+        "--lamda_ins", "0.75",
+        "--lamda_virt_local", "0.3",
+        "--lamda_virt_global", "0.3",
+        "--proto_warmup", "1",
+        "--proto_rampup", "5",
+        "--mixup_alpha", "0.2",
+        "--scd_aug", "1",
+        "--proj_mode", "shared",
+    ],
 }
+
+SUPPORTED_ALGOS = list(ALGO_EXTRA_ARGS.keys())
 
 
 def parse_args():
@@ -69,7 +120,9 @@ def parse_args():
                         help="Total balanced test points across all classes (default: 3000 = 300/class)")
     parser.add_argument("--tsne_fair", action="store_true", default=False,
                         help="Use unweighted centered-L2 projection during online t-SNE (512-D features are always saved regardless)")
-    parser.add_argument("--algos", nargs="+", default=DEFAULT_ALGOS, choices=DEFAULT_ALGOS)
+    parser.add_argument("--algos", nargs="+", default=DEFAULT_ALGOS, choices=SUPPORTED_ALGOS)
+    parser.add_argument("--no_wandb", action="store_true", default=False,
+                        help="Disable WandB logging when generating local t-SNE artifacts offline")
     parser.add_argument("--wandb_project", type=str, default="FedSCD")
     parser.add_argument("--wandb_entity", type=str,
                         default="gvquang25-hanoi-university-of-science-and-technology")
@@ -100,15 +153,18 @@ def build_command(args, algo):
         "-t", "1",
         "-sd", str(args.seed),
         "-go", goal,
-        "-log",
-        "--wandb_project", args.wandb_project,
-        "--wandb_entity", args.wandb_entity,
-        "--wandb_group", args.wandb_group,
         "--tsne_gap", str(args.tsne_gap),
         "--tsne_max_samples", str(args.tsne_max_samples),
         "--tsne_balanced",
         "--save_tsne_ckpt",
     ]
+    if not args.no_wandb:
+        cmd.extend([
+            "-log",
+            "--wandb_project", args.wandb_project,
+            "--wandb_entity", args.wandb_entity,
+            "--wandb_group", args.wandb_group,
+        ])
     if args.tsne_fair:
         cmd.append("--tsne_fair")
     cmd.extend(ALGO_EXTRA_ARGS[algo])

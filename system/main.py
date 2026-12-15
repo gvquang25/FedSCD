@@ -21,6 +21,9 @@ from flcore.servers.servercof import FedCOF
 from flcore.servers.server3r import Fed3R
 from flcore.servers.serverorgp import FedORGP
 from flcore.servers.servergmkd import FedGMKD
+from flcore.servers.servercdwa import FedCDWA
+from flcore.servers.serverggeur import GGEUR
+from flcore.servers.serveravg import FedAvg
 
 # Models
 from flcore.trainmodel.models import *
@@ -218,8 +221,20 @@ def run(args):
             args.model = split_base_head(args.model)
             server = FedGMKD(args, i)
 
+        elif algo_name in ["fedcdwa", "cdwa"]:
+            args.model = split_base_head(args.model)
+            server = FedCDWA(args, i)
+
+        elif algo_name in ["ggeur"]:
+            args.model = split_base_head(args.model)
+            server = GGEUR(args, i)
+
+        elif algo_name in ["fedavg", "avg"]:
+            args.model = split_base_head(args.model)
+            server = FedAvg(args, i)
+
         else:
-            raise NotImplementedError(f"Algorithm '{args.algorithm}' is not supported. Available: FedSCD, FedSCD-Avg, FedTGP, FedSA, FedPLVM, FedImpro, FedCOF, Fed3R, FedORGP, FedGMKD")
+            raise NotImplementedError(f"Algorithm '{args.algorithm}' is not supported. Available: FedSCD, FedSCD-Avg, FedAvg, FedTGP, FedSA, FedPLVM, FedImpro, FedCOF, Fed3R, FedORGP, FedGMKD, FedCDWA, GGEUR")
 
         print_experiment_config(args, i)
         server.train()
@@ -255,7 +270,7 @@ if __name__ == "__main__":
     parser.add_argument('-ls', "--local_epochs", type=int, default=1, 
                         help="Multiple update steps in one local epoch.")
     parser.add_argument('-algo', "--algorithm", type=str, default="FedSCD",
-                        help="Algorithm: FedSCD, FedSCD-Avg (model + statistics), FedTGP, FedSA, FedPLVM, FedImpro, FedCOF, Fed3R, FedORGP, FedGMKD")
+                        help="Algorithm: FedSCD, FedSCD-Avg (model + statistics), FedAvg, FedTGP, FedSA, FedPLVM, FedImpro, FedCOF, Fed3R, FedORGP, FedGMKD, FedCDWA, GGEUR")
     parser.add_argument('-jr', "--join_ratio", type=float, default=1.0,
                         help="Ratio of clients per round")
     parser.add_argument('-rjr', "--random_join_ratio", type=bool, default=False,
@@ -444,6 +459,52 @@ if __name__ == "__main__":
                         help="Divergence penalty param_a for class-wise knowledge aggregation in FedGMKD")
     parser.add_argument('--gmkd_param_b_cls', type=float, default=0.2,
                         help="Offset param_b for class-wise knowledge aggregation in FedGMKD")
+
+    # FedCDWA Hyperparameters
+    parser.add_argument('--cdwa_xi', type=float, default=0.08,
+                        help="Client-side prototype distillation loss weight xi in FedCDWA")
+    parser.add_argument('--cdwa_alpha', type=float, default=0.4,
+                        help="First-order prototype alignment weight alpha in FedCDWA")
+    parser.add_argument('--cdwa_gamma', type=float, default=0.2,
+                        help="Second-order variance alignment weight gamma in FedCDWA")
+    parser.add_argument('--cdwa_tc', type=float, default=0.7,
+                        help="Client distillation temperature Tc in FedCDWA")
+    parser.add_argument('--cdwa_ts', type=float, default=0.7,
+                        help="Server mutual distillation temperature Ts in FedCDWA")
+    parser.add_argument('--cdwa_eta_s', type=float, default=0.5,
+                        help="Server mutual distillation reverse-KL weight eta_s in FedCDWA")
+    parser.add_argument('--cdwa_lambda', type=float, default=0.4,
+                        help="Inter-class Sliced Wasserstein refinement mixing weight lambda in FedCDWA")
+    parser.add_argument('--cdwa_np', type=int, default=256,
+                        help="Number of random projections N_p for Sliced Wasserstein distance in FedCDWA")
+    parser.add_argument('--cdwa_es', type=int, default=10,
+                        help="Number of server mutual distillation steps E_s in FedCDWA")
+    parser.add_argument('--cdwa_server_lr', type=float, default=0.015,
+                        help="Server mutual distillation learning rate in FedCDWA")
+    parser.add_argument('--cdwa_ks', type=int, default=None,
+                        help="Top-k_s neighbors for inter-class refinement in FedCDWA (default: 5 if <=10 classes else 70)")
+    parser.add_argument('--cdwa_zeta', type=float, default=0.4,
+                        help="Distribution-skew penalty zeta in HWA intra-class weights")
+    parser.add_argument('--cdwa_eps', type=float, default=0.2,
+                        help="Positive offset eps in HWA intra-class weights")
+
+    # GGEUR Hyperparameters
+    parser.add_argument('--ggeur_threshold', type=float, default=1.0,
+                        help="Client-guided sample cumulative threshold per class in GGEUR (1.0=all, 0.8=top 80%%)")
+    parser.add_argument('--ggeur_cov_eps', type=float, default=1e-6,
+                        help="Diagonal jitter epsilon added before covariance eigendecomposition in GGEUR")
+    parser.add_argument('--ggeur_noise_scale', type=float, default=1.0,
+                        help="Noise scale multiplier on covariance square-root factor in GGEUR")
+    parser.add_argument('--ggeur_aug_weight', type=float, default=0.5,
+                        help="Loss weight for geometry-guided augmented features in GGEUR")
+    parser.add_argument('--ggeur_num_global_aug', type=int, default=1,
+                        help="Number of augmented samples per global prototype per minibatch in GGEUR")
+    parser.add_argument('--ggeur_local_aug', type=int, default=1,
+                        help="Enable local-anchor covariance augmentation (1: True, 0: False) in GGEUR")
+    parser.add_argument('--ggeur_eig_scale', type=float, default=1.0,
+                        help="Top-10 largest eigenvalue scaling factor (1.0=Single Domain, >1.0=Multi Domain)")
+    parser.add_argument('--ggeur_max_aug_classes', type=int, default=32,
+                        help="Max global classes sampled per minibatch for global prototype augmentation in GGEUR")
 
     # Seed & Data Loader
     parser.add_argument('-sd', "--seed", type=int, default=2006,

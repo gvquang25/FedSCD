@@ -141,7 +141,7 @@ def plot_client_tsne(client, round_idx=0, max_samples=1000, save_dir="./tsne_res
             global_phis = getattr(client, 'global_phis', {}) or {}
             base_temp = float(getattr(client, 'infoNCET', 0.1) or 0.1)
 
-            # Trích xuất Prototypes từ các thuộc tính đa dạng của các baseline (FedTGP, FedSA, FedCOF, FedORGP, v.v.)
+            # Trích xuất Prototypes từ các thuộc tính đa dạng của các baseline (FedTGP, FedSA, FedCOF, FedORGP, FedGMKD, FedImpro, GGEUR, FedCDWA, v.v.)
             def _valid_proto_source(v):
                 if v is None:
                     return False
@@ -161,6 +161,49 @@ def plot_client_tsne(client, round_idx=0, max_samples=1000, save_dir="./tsne_res
                     if _valid_proto_source(val):
                         raw_protos_dict = val
                         break
+
+            # FedCDWA: client.global_knowledge = {c: {'mean', 'var', 'soft_pred', 'count'}}
+            if raw_protos_dict is None and isinstance(getattr(client, 'global_knowledge', None), dict):
+                gk = client.global_knowledge
+                extracted_gk = {
+                    c: v['mean'] for c, v in gk.items()
+                    if isinstance(v, dict) and v.get('mean') is not None
+                }
+                if extracted_gk:
+                    raw_protos_dict = extracted_gk
+                    if not global_stds:
+                        global_stds = {
+                            c: torch.sqrt(torch.clamp(v['var'].detach().cpu().float(), min=0.0))
+                            for c, v in gk.items()
+                            if isinstance(v, dict) and v.get('var') is not None
+                        }
+
+            # GGEUR: client.global_geometry = {c: {'mean', 'factor', 'count'}}
+            if raw_protos_dict is None and isinstance(getattr(client, 'global_geometry', None), dict):
+                gg = client.global_geometry
+                extracted_gg = {
+                    c: v['mean'] for c, v in gg.items()
+                    if isinstance(v, dict) and v.get('mean') is not None
+                }
+                if extracted_gg:
+                    raw_protos_dict = extracted_gg
+
+            # FedImpro: client.global_stats = {'means': Tensor[C, D], 'stds': Tensor[C, D], ...}
+            if raw_protos_dict is None and isinstance(getattr(client, 'global_stats', None), dict):
+                gs = client.global_stats
+                if 'means' in gs and _valid_proto_source(gs['means']):
+                    raw_protos_dict = gs['means']
+                    if not global_stds and 'stds' in gs and torch.is_tensor(gs['stds']):
+                        stds_mat = gs['stds']
+                        global_stds = {c: stds_mat[c] for c in range(stds_mat.size(0))}
+                else:
+                    extracted_gs = {
+                        c: v['mean'] for c, v in gs.items()
+                        if isinstance(v, dict) and v.get('mean') is not None
+                    }
+                    if extracted_gs:
+                        raw_protos_dict = extracted_gs
+
             if raw_protos_dict is None and hasattr(client, 'local_stats') and isinstance(client.local_stats, dict) and 'class_means' in client.local_stats:
                 raw_protos_dict = client.local_stats['class_means']
 

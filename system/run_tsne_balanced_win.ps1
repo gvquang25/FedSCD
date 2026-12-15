@@ -1,7 +1,7 @@
 # ==============================================================================
 # 1-CLICK WINDOWS GPU RUNNER: DENSE BALANCED t-SNE (3,000 SAMPLES, 300/CLASS)
 # ==============================================================================
-# Runs the 6 IEEE comparison algorithms (FedTGP, FedCOF, FedSA, FedORGP, FedGMKD, FedSCD)
+# Runs the 6 comparison algorithms (FedAvg, FedImpro, FedGMKD, GGEUR, FedCDWA, FedSCD)
 # on CIFAR-10 (alpha = 0.5, seed = 2006, 20 clients, 100 rounds) with:
 #   - FedSCD locked to verified 76.66% manuscript hyperparameters (c7tds897)
 #   - --tsne_gap 100          : extract t-SNE only at the final round
@@ -32,13 +32,14 @@ param(
     [int]$Seed = 2006,
     [int]$TsneGap = 100,
     [int]$TsneMaxSamples = 3000,
-    [string[]]$Algos = @("FedTGP", "FedCOF", "FedSA", "FedORGP", "FedGMKD", "FedSCD"),
+    [string[]]$Algos = @("FedAvg", "FedImpro", "FedGMKD", "GGEUR", "FedCDWA", "FedSCD"),
     [string]$WandbProject = "FedSCD",
     [string]$WandbEntity = "gvquang25-hanoi-university-of-science-and-technology",
     [string]$WandbGroup = "Cifar10_nc20_alpha0.5_tsne3k",
     [switch]$FairProjection,
     [switch]$ForceAll,
     [switch]$DryRun,
+    [switch]$NoWandb,
     [switch]$SkipPlot
 )
 
@@ -81,6 +82,9 @@ if ($ForceAll) {
 if ($DryRun) {
     $pyArgs += "--dry_run"
 }
+if ($NoWandb) {
+    $pyArgs += "--no_wandb"
+}
 
 Write-Host "Using Python: $PythonExe" -ForegroundColor Cyan
 & $PythonExe @pyArgs
@@ -92,16 +96,23 @@ if ($ExitCode -ne 0) {
 }
 
 if ((-Not $SkipPlot) -and (-Not $DryRun)) {
-    Write-Host "`n>>> Downloading dense 3k .npz files from WandB group '$WandbGroup' and rendering IEEE 2x3 t-SNE..." -ForegroundColor Green
+    Write-Host "`n>>> Plotting IEEE t-SNE from WandB group '$WandbGroup' / local .npz files..." -ForegroundColor Green
     Push-Location ".."
-    & $PythonExe "Figure_Plot\download_and_plot_tsne_ieee.py" `
-        --entity $WandbEntity `
-        --project $WandbProject `
-        --dataset $Dataset `
-        --alpha $AlphaDirich `
-        --seed $Seed `
-        --wandb_group $WandbGroup `
-        --data_dir ".\Figure_Plot\data_tsne_3k" `
-        --output_pdf ".\Figure_Plot\figures\ieee_tsne_cifar10_dir05.pdf"
+    $plotArgs = @(
+        "Figure_Plot\download_and_plot_tsne_ieee.py",
+        "--entity", $WandbEntity,
+        "--project", $WandbProject,
+        "--dataset", $Dataset,
+        "--alpha", "$AlphaDirich",
+        "--seed", "$Seed",
+        "--wandb_group", $WandbGroup,
+        "--data_dir", ".\Figure_Plot\data_tsne_3k",
+        "--output_pdf", ".\Figure_Plot\figures\ieee_tsne_cifar10_dir05.pdf",
+        "--algos"
+    ) + $Algos
+    if ($NoWandb) {
+        $plotArgs += "--skip_download"
+    }
+    & $PythonExe @plotArgs
     Pop-Location
 }

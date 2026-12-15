@@ -84,6 +84,10 @@ def print_experiment_config(args, times_idx=None):
     lam_proto = getattr(args, 'lamda_proto', 'N/A')
     nct = getattr(args, 'infoNCET', 'N/A')
     warmup = getattr(args, 'proto_warmup', 'N/A')
+    anchor_prior_count = getattr(args, 'anchor_prior_count', 50.0)
+    anchor_prior_mode = getattr(args, 'anchor_prior_mode', 'fixed')
+    anchor_prior_desc = ("adaptive: max(5, local_train_samples / (2 * C))"
+                         if anchor_prior_mode == 'adaptive' else f"fixed: {anchor_prior_count}")
     eg = getattr(args, 'eval_gap', 1)
     log_flag = getattr(args, 'log', False)
 
@@ -117,6 +121,7 @@ def print_experiment_config(args, times_idx=None):
         f"  * Prototype Loss Weight (-lp)    : {lam_proto} (InfoNCE + MSE)",
         f"  * InfoNCE Temperature (-nct)    : {nct}",
         f"  * Proto Warmup Rounds            : {warmup} round(s)",
+        f"  * Anchor Prior (n0)              : {anchor_prior_desc}",
         f"  * Regularization Weight (-lam)   : {lam}",
         f"  * Evaluation Frequency (-eg)     : Every {eg} round(s)",
         f"  * WandB Logging (-log)           : {'Enabled' if log_flag else 'Disabled'}",
@@ -150,6 +155,9 @@ def print_experiment_config(args, times_idx=None):
                     "summary/encoder_lr": enc_lr if enc_lr is not None else lr,
                     "summary/lamda_proto": lam_proto,
                     "summary/infoNCET": nct,
+                    "summary/anchor_prior_mode": anchor_prior_mode,
+                    "summary/anchor_prior_count": anchor_prior_count if anchor_prior_mode == 'fixed' else None,
+                    "summary/anchor_prior_rule": anchor_prior_desc,
                 }, allow_val_change=True)
         except Exception:
             pass
