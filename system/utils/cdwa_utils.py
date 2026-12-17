@@ -73,7 +73,7 @@ def compute_cdwa_client_loss(
     valid_mask = mapped_idx >= 0
     if alpha > 0.0 and valid_mask.any():
         target_protos = cg_protos[mapped_idx[valid_mask]].detach()
-        loss_proto = (features[valid_mask] - target_protos).pow(2).sum(dim=-1).mean()
+        loss_proto = F.mse_loss(features[valid_mask], target_protos)
         total_loss = total_loss + float(alpha) * loss_proto
 
     # 3. Second-order batch-level variance alignment (Eq. 23 & 24)
@@ -90,7 +90,7 @@ def compute_cdwa_client_loss(
             c_mean = c_feats.mean(dim=0, keepdim=True)
             c_var = (c_feats - c_mean).pow(2).mean(dim=0)
             target_var = cg_vars[c_idx].detach()
-            var_diffs.append((c_var - target_var).pow(2).sum())
+            var_diffs.append(F.mse_loss(c_var, target_var))
         if var_diffs:
             loss_var = torch.stack(var_diffs).mean()
             total_loss = total_loss + float(gamma) * loss_var
