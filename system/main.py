@@ -183,7 +183,7 @@ def run(args):
 
         # Select algorithm
         algo_name = args.algorithm.lower()
-        if algo_name in ["fedscd", "scd", "fedscd-avg"]:
+        if algo_name in ["fedscd", "scd", "fedscd-avg", "fedscd-modelonly"]:
             args.head = copy.deepcopy(args.model.fc)
             args.model.fc = nn.Identity()
             args.model = BaseHeadSplit(args.model, args.head)
@@ -234,7 +234,7 @@ def run(args):
             server = FedAvg(args, i)
 
         else:
-            raise NotImplementedError(f"Algorithm '{args.algorithm}' is not supported. Available: FedSCD, FedSCD-Avg, FedAvg, FedTGP, FedSA, FedPLVM, FedImpro, FedCOF, Fed3R, FedORGP, FedGMKD, FedCDWA, GGEUR")
+            raise NotImplementedError(f"Algorithm '{args.algorithm}' is not supported. Available: FedSCD, FedSCD-Avg, FedSCD-ModelOnly, FedAvg, FedTGP, FedSA, FedPLVM, FedImpro, FedCOF, Fed3R, FedORGP, FedGMKD, FedCDWA, GGEUR")
 
         print_experiment_config(args, i)
         server.train()
@@ -270,7 +270,7 @@ if __name__ == "__main__":
     parser.add_argument('-ls', "--local_epochs", type=int, default=1, 
                         help="Multiple update steps in one local epoch.")
     parser.add_argument('-algo', "--algorithm", type=str, default="FedSCD",
-                        help="Algorithm: FedSCD, FedSCD-Avg (model + statistics), FedAvg, FedTGP, FedSA, FedPLVM, FedImpro, FedCOF, Fed3R, FedORGP, FedGMKD, FedCDWA, GGEUR")
+                        help="Algorithm: FedSCD, FedSCD-Avg (model + statistics), FedSCD-ModelOnly (model only), FedAvg, FedTGP, FedSA, FedPLVM, FedImpro, FedCOF, Fed3R, FedORGP, FedGMKD, FedCDWA, GGEUR")
     parser.add_argument('-jr', "--join_ratio", type=float, default=1.0,
                         help="Ratio of clients per round")
     parser.add_argument('-rjr', "--random_join_ratio", type=bool, default=False,
@@ -350,6 +350,8 @@ if __name__ == "__main__":
                         help="Save client 0 checkpoint at final round for fast t-SNE replotting")
     parser.add_argument('--proto_momentum', type=float, default=0.6,
                         help="Momentum EMA coefficient for prototype update")
+    parser.add_argument('--no_between_scatter', action='store_true',
+                        help="FedSCD ablation: omit between-client scatter from pooled variance")
     parser.add_argument('--lamda_ins', type=float, default=0.75,
                         help="Weight for intra-batch instance contrastive loss in FedSCD")
     parser.add_argument('--lamda_nce', type=float, default=1.0,
@@ -362,8 +364,9 @@ if __name__ == "__main__":
                         help="Local virtual feature regularization weight")
     parser.add_argument('--lamda_virt_global', type=float, default=0.3,
                         help="Global virtual feature regularization weight")
-    parser.add_argument('--scd_aug', '--pcl_aug', dest='scd_aug', type=int, default=1,
-                        help="Enable GPU contrastive view augmentation (1: True, 0: False)")
+    parser.add_argument('--train_aug', '--scd_aug', '--pcl_aug', dest='scd_aug',
+                        type=int, choices=(0, 1), default=1,
+                        help="Apply shared flip/crop to training images (1: on, 0: off)")
     parser.add_argument('--mixup_alpha', type=float, default=0.2,
                         help="Feature manifold mixup alpha for classifier head")
     parser.add_argument('--bayes_shrink', type=float, default=0.25,

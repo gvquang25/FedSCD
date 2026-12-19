@@ -59,8 +59,6 @@ class clientSCD(DecoupledClient):
         self.lamda_virt_global = 0.3 if v_virt_global is None else float(v_virt_global)
 
         self.proj_mode = getattr(args, 'proj_mode', 'shared')
-        self.use_scd_aug = bool(getattr(args, 'scd_aug', getattr(args, 'pcl_aug', True)))
-        self.use_pcl_aug = self.use_scd_aug
         self.mixup_alpha = float(getattr(args, 'mixup_alpha', 0.2))
         self.bayes_shrink_max = float(getattr(args, 'bayes_shrink', 0.25))
         self.anchor_prior_mode = getattr(args, 'anchor_prior_mode', 'fixed')
@@ -78,23 +76,7 @@ class clientSCD(DecoupledClient):
         self.lamda_compact = float(getattr(args, 'lamda_compact', 1))
         self.lamda_nce = float(getattr(args, 'lamda_nce', 1.0))
         self.fixed_temp = bool(getattr(args, 'fixed_temp', False))
-
-    def _apply_scd_view(self, x):
-        """Biến đổi góc nhìn tương phản trên GPU (Random Flip + Reflection Pad Crop) chống memorization."""
-        if not self.use_scd_aug or not getattr(self.model, 'training', True) or not isinstance(x, torch.Tensor) or x.dim() != 4 or x.size(2) < 16:
-            return x
-        B, C, H, W = x.shape
-        # 1. Lật ngang ngẫu nhiên với xác suất 0.5 cho từng ảnh trong batch
-        flip_mask = (torch.rand(B, 1, 1, 1, device=x.device) < 0.5)
-        x_aug = torch.where(flip_mask, torch.flip(x, dims=[3]), x)
-        # 2. Dịch chuyển ngẫu nhiên (Random Crop sau khi pad phản xạ 4 pixel)
-        pad = 4
-        x_pad = F.pad(x_aug, (pad, pad, pad, pad), mode='reflect')
-        top = int(torch.randint(0, 2 * pad + 1, (1,), device=x.device).item())
-        left = int(torch.randint(0, 2 * pad + 1, (1,), device=x.device).item())
-        return x_pad[:, :, top:top + H, left:left + W]
-
-    _apply_pcl_view = _apply_scd_view
+        self.use_stats = getattr(args, 'algorithm', 'FedSCD').lower() != 'fedscd-modelonly'
 
     def extract_local_stats(self, dataloader=None):
         """
@@ -144,7 +126,7 @@ class clientSCD(DecoupledClient):
 
     def receive_global_stats(self, global_stats):
         """Cập nhật dict mean, std và phi toàn cục mà không làm mất các prototype đã tồn tại."""
-        if not global_stats:
+        if not self.use_stats or not global_stats:
             return
         for c, stats in global_stats.items():
             if stats and isinstance(stats, dict):
@@ -421,7 +403,7 @@ class clientSCD(DecoupledClient):
         num_rounds = self.train_time_cost['num_rounds']
         warmup_rounds = getattr(self, 'proto_warmup', 1)
 
-        if num_rounds < warmup_rounds or self.lamda_proto == 0.0:
+        if not self.use_stats or num_rounds < warmup_rounds or self.lamda_proto == 0.0:
             cache = None
             eff_lamda_proto = 0.0
         else:
@@ -455,7 +437,7 @@ class clientSCD(DecoupledClient):
                     continue
 
                 # Vũ khí 1: Contrastive Multi-View trên GPU chống memorization
-                x_aug = self._apply_scd_view(x_input)
+                x_aug = self.augment_train_images(x_input)
 
                 # Trích xuất đặc trưng từ Encoder
                 feats = self.encoder(x_aug)
@@ -526,7 +508,8 @@ class clientSCD(DecoupledClient):
         log_client_train(self, ce_losses, extra_losses={"loss_scd": scd_losses})
 
         # Cập nhật mean, std, count chính xác gửi lên server
-        self.extract_local_stats(trainloader)
+        if self.use_stats:
+            self.extract_local_stats(trainloader)
 
         # Cập nhật learning rate scheduler nếu có
         if self.learning_rate_decay:

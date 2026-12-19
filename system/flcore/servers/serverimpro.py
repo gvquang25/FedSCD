@@ -54,19 +54,6 @@ class FedImpro(Server):
             s_t = time.time()
             self.selected_clients = self.select_clients()
 
-            # Evaluate global/personalized models
-            if i % self.eval_gap == 0:
-                print(f"\n-------------Round number: {i}-------------")
-                print("\nEvaluate models")
-                self.evaluate()
-
-            if i == self.global_rounds:
-                break
-
-            # Broadcast global model and global feature statistics to clients
-            self.send_models()
-            self.send_stats()
-
             # Client local training with real data + synthetic Gaussian features
             for client in self.selected_clients:
                 client.train()
@@ -80,6 +67,16 @@ class FedImpro(Server):
 
             # Aggregate feature statistics (Pooled Variance)
             self.aggregate_stats()
+
+            # Broadcast global model and global feature statistics to clients
+            self.send_models()
+            self.send_stats()
+
+            # Evaluate global model after broadcast (aligned with FedAvg, FedSCD-Avg, FedCDWA, GGEUR)
+            if i % self.eval_gap == 0:
+                print(f"\n-------------Round number: {i}-------------")
+                print("\nEvaluate models")
+                self.evaluate()
 
             self.Budget.append(time.time() - s_t)
             print('-' * 50, self.Budget[-1])

@@ -111,7 +111,7 @@ class clientCDWA(Client):
                 if self.train_slow:
                     time.sleep(0.1 * np.abs(np.random.rand()))
 
-                rep = self.base(x)
+                rep = self.base(self.augment_train_images(x))
                 if rep.dim() > 2:
                     rep = rep.view(rep.size(0), -1)
                 logits = self.head(rep)
@@ -135,8 +135,12 @@ class clientCDWA(Client):
                 else:
                     loss = self.loss(logits, y)
 
+                if not torch.isfinite(loss):
+                    continue
+
                 self.optimizer.zero_grad()
                 loss.backward()
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=5.0)
                 self.optimizer.step()
 
         if self.learning_rate_decay:

@@ -300,8 +300,11 @@ def server_mutual_distillation(
             kl_divergence_probs(p_g, p_bar_tensor)
             + float(eta_s) * kl_divergence_probs(p_bar_tensor, p_g)
         )
+        if not torch.isfinite(loss_mutual):
+            break
         optimizer.zero_grad()
         loss_mutual.backward()
+        torch.nn.utils.clip_grad_norm_(head_params, max_norm=5.0)
         optimizer.step()
 
     head.eval()

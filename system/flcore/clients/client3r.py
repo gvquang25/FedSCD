@@ -66,7 +66,7 @@ class client3R(Client):
                 if self.train_slow:
                     time.sleep(0.1 * np.abs(np.random.rand()))
 
-                output = self.model(x_in)
+                output = self.model(self.augment_train_images(x_in))
                 loss = self.loss(output, y)
 
                 self.optimizer.zero_grad()

@@ -30,6 +30,7 @@ class FedSCD(Server):
 
         # Tham số Momentum EMA và nhiệt độ cơ sở của SCD
         self.scd_momentum = getattr(args, 'proto_momentum', 0.6)
+        self.include_between_scatter = not getattr(args, 'no_between_scatter', False)
         self.pcl_momentum = self.scd_momentum
         self.base_temperature = getattr(args, 'infoNCET', 0.1)
         self.phi_range = getattr(args, 'phi_range', 0.1)
@@ -40,7 +41,9 @@ class FedSCD(Server):
         self.Budget = []
         self.num_classes = args.num_classes
         self.global_stats = {}
-        self.average_model = self.algorithm.lower() == "fedscd-avg"
+        algo_lower = self.algorithm.lower()
+        self.average_model = algo_lower in ("fedscd-avg", "fedscd-modelonly")
+        self.use_stats = algo_lower != "fedscd-modelonly"
 
     def train(self):
         # In cấu hình thực nghiệm và thiết lập Non-IID
@@ -55,21 +58,23 @@ class FedSCD(Server):
             for client in self.selected_clients:
                 client.train()
 
-            # 2. Nhận stats từ clients vừa huấn luyện
-            self.receive_protos()
+            if self.use_stats:
+                # 2. Nhận stats từ clients vừa huấn luyện
+                self.receive_protos()
 
-            # 3. Server tổng hợp E-Step phân tán dựa trên thuật toán SCD
-            self.global_stats = proto_aggregation_scd(
-                self.uploaded_stats,
-                prev_global_stats=self.global_stats,
-                momentum=self.scd_momentum,
-                base_tau=self.base_temperature,
-                phi_range=self.phi_range
-            )
+                # 3. Server tổng hợp E-Step phân tán dựa trên thuật toán SCD
+                self.global_stats = proto_aggregation_scd(
+                    self.uploaded_stats,
+                    prev_global_stats=self.global_stats,
+                    momentum=self.scd_momentum,
+                    base_tau=self.base_temperature,
+                    phi_range=self.phi_range,
+                    include_between_scatter=self.include_between_scatter,
+                )
 
-            # 4. Phân phối global stats (mean, std, phi, count) xuống tất cả clients
+            # 4. Phân phối model (nếu bật) và global stats (nếu bật) xuống tất cả clients
             if self.average_model:
-                # Use exactly the cohort that supplied this round's class statistics.
+                # Use exactly the cohort that supplied this round's updates.
                 total_samples = sum(c.train_samples for c in self.selected_clients)
                 if total_samples <= 0:
                     raise ValueError("Model averaging requires at least one training sample.")
@@ -109,7 +114,8 @@ class FedSCD(Server):
             start_time = time.time()
             if model is not None:
                 client.set_parameters(model)
-            client.set_protos(self.global_stats)
+            if self.use_stats:
+                client.set_protos(self.global_stats)
             client.send_time_cost['num_rounds'] += 1
             client.send_time_cost['total_cost'] += 2 * (time.time() - start_time)
 
@@ -133,14 +139,16 @@ class FedSCD(Server):
             prev_global_stats=self.global_stats,
             momentum=self.scd_momentum,
             base_tau=self.base_temperature,
-            phi_range=self.phi_range
+            phi_range=self.phi_range,
+            include_between_scatter=self.include_between_scatter,
         )
         return self.global_stats
 
     aggregate_prototypes_and_stds = proto_aggregation
 
 
-def proto_aggregation_scd(local_stats_list, prev_global_stats=None, momentum=0.6, base_tau=0.1, phi_range=0.1):
+def proto_aggregation_scd(local_stats_list, prev_global_stats=None, momentum=0.6,
+                          base_tau=0.1, phi_range=0.1, *, include_between_scatter=True):
     """
     Thuật toán E-Step phân tán tổng hợp Prototype và ước lượng nồng độ cụm theo FedSCD:
     1. Weighted Mean & Pooled Variance từ local_stats của các client tải lên:
@@ -209,8 +217,9 @@ def proto_aggregation_scd(local_stats_list, prev_global_stats=None, momentum=0.6
             for s in valid_stats:
                 n_k = s['count']
                 local_var = (s['std'].float().cpu()) ** 2
-                mean_dev_sq = (s['mean'].float().cpu() - batch_mean) ** 2
-                pooled_var += n_k * (local_var + mean_dev_sq)
+                if include_between_scatter:
+                    local_var = local_var + (s['mean'].float().cpu() - batch_mean) ** 2
+                pooled_var += n_k * local_var
 
             pooled_var /= batch_count
             batch_std = torch.sqrt(torch.clamp(pooled_var, min=1e-8))

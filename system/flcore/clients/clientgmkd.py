@@ -150,7 +150,7 @@ class clientGMKD(Client):
                     x = x.to(self.device)
                 y = y.to(self.device)
 
-                rep = self.base(x)
+                rep = self.base(self.augment_train_images(x))
                 if rep.dim() > 2:
                     rep = rep.view(rep.size(0), -1)
 

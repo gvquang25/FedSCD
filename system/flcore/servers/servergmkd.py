@@ -70,12 +70,12 @@ class FedGMKD(Server):
     def train(self):
         """
         Federated training loop for FedGMKD:
-        1. Evaluates model at specified eval_gap intervals.
-        2. Selected clients train locally with CE + Group KD + Feature Alignment.
-        3. Server receives local models, sample counts, and knowledge representations.
-        4. Server computes diversity aggregation weights and aggregates global model.
-        5. Server aggregates global knowledge representations (features & soft predictions).
-        6. Server broadcasts global model and global knowledge to clients.
+        1. Selected clients train locally with CE + Group KD + Feature Alignment.
+        2. Server receives local models, sample counts, and knowledge representations.
+        3. Server computes diversity aggregation weights and aggregates global model.
+        4. Server aggregates global knowledge representations (features & soft predictions).
+        5. Server broadcasts global model and global knowledge to clients.
+        6. Evaluates model after broadcast at specified eval_gap intervals.
         """
         print_experiment_config(self.args, self.times)
 
@@ -83,12 +83,6 @@ class FedGMKD(Server):
             self.current_round = i
             s_t = time.time()
             self.selected_clients = self.select_clients()
-
-            # Evaluate personalized / global models
-            if i % self.eval_gap == 0:
-                print(f"\n-------------Round number: {i}-------------")
-                print("\nEvaluate models")
-                self.evaluate()
 
             # Client local training
             for client in self.selected_clients:
@@ -103,6 +97,12 @@ class FedGMKD(Server):
             # Server broadcasts updated global model and global knowledge
             self.send_models()
             self.send_knowledge()
+
+            # Evaluate models after broadcast (aligned with FedAvg, FedImpro, FedSCD-Avg, FedCDWA, GGEUR)
+            if i % self.eval_gap == 0:
+                print(f"\n-------------Round number: {i}-------------")
+                print("\nEvaluate models")
+                self.evaluate()
 
             self.Budget.append(time.time() - s_t)
             print('-' * 50, round(self.Budget[-1], 2), 's')

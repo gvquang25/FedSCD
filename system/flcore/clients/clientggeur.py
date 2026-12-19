@@ -108,7 +108,7 @@ class clientGGEUR(Client):
                     if self.train_slow:
                         time.sleep(0.1 * np.abs(np.random.rand()))
 
-                    rep = self.base(x)
+                    rep = self.base(self.augment_train_images(x))
                     if rep.dim() > 2:
                         rep = rep.view(rep.size(0), -1)
 

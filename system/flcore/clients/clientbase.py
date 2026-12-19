@@ -56,6 +56,22 @@ class Client(object):
         self.learning_rate_decay = args.learning_rate_decay
 
 
+    def augment_train_images(self, x):
+        """Flip each image independently and apply one random crop offset per batch."""
+        enabled = getattr(self.args, 'scd_aug', getattr(self.args, 'pcl_aug', True))
+        if (not enabled or not self.model.training or not isinstance(x, torch.Tensor)
+                or x.ndim != 4 or min(x.shape[-2:]) < 16):
+            return x
+
+        batch_size, _, height, width = x.shape
+        flip = torch.rand(batch_size, 1, 1, 1, device=x.device) < 0.5
+        x = torch.where(flip, x.flip(dims=(3,)), x)
+        pad = 4
+        x = F.pad(x, (pad, pad, pad, pad), mode='reflect')
+        top = int(torch.randint(0, 2 * pad + 1, (1,), device=x.device).item())
+        left = int(torch.randint(0, 2 * pad + 1, (1,), device=x.device).item())
+        return x[:, :, top:top + height, left:left + width]
+
     def load_train_data(self, batch_size=None):
         if batch_size == None:
             batch_size = self.batch_size
